@@ -185,7 +185,7 @@
   --muted: color-mix(in srgb, var(--color-white) 8%, transparent);
   --muted-foreground: color-mix(
     in srgb,
-    var(--color-neutral-500) 90%,
+    var(--color-neutral-400) 90%,
     var(--color-white)
   );
   --accent: color-mix(in srgb, var(--color-white) 4%, transparent);
