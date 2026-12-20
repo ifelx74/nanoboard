@@ -75,6 +75,11 @@ async function queryFolderPermission(
 /** Write one snapshot from the connected folder; no-op when disconnected. */
 export async function syncHarnessSnapshotNow(): Promise<void> {
   if (!currentHandle) return;
+  // A forced sync supersedes any debounced write still pending.
+  if (debounceTimer) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
   if (syncInFlight) {
     syncPending = true;
     return;
@@ -212,6 +217,70 @@ export async function chooseHarnessFolder(
   observedFingerprint = null;
   currentHandle = handle;
   setState({ folderName: handle.name, errorMessage: null });
+  await syncHarnessSnapshotNow();
+  if (currentHandle) startObserving();
+  return true;
+}
+
+/**
+ * Reconnect to the previously chosen folder: load its persisted handle when
+ * needed (a supplied handle skips the load — the test seam), request
+ * readwrite permission from the caller's user gesture, and on grant write a
+ * fresh snapshot immediately and resume observing. On denial — or when the
+ * request itself fails — stay in the needs-permission state and write
+ * nothing; there are no silent retries. Returns whether permission was
+ * granted.
+ */
+export async function reconnectHarnessSync(
+  database: NanoboardDB = appDb,
+  suppliedHandle?: HarnessSyncFolderHandle,
+): Promise<boolean> {
+  activeDb = database;
+
+  let handle: HarnessSyncFolderHandle | null = suppliedHandle ?? currentHandle;
+  if (!handle) {
+    let stored: Awaited<ReturnType<typeof loadStoredHarnessFolder>>;
+    try {
+      stored = await loadStoredHarnessFolder();
+    } catch {
+      return false;
+    }
+    if (!stored) return false;
+    handle = stored.handle;
+  }
+
+  setState({
+    folderName: handle.name,
+    errorMessage: null,
+  });
+
+  if (typeof handle.requestPermission !== "function") {
+    stopObserving();
+    currentHandle = null;
+    setState({ status: "needs-permission" });
+    return false;
+  }
+
+  let permission: PermissionState;
+  try {
+    permission = await handle.requestPermission({ mode: "readwrite" });
+  } catch {
+    stopObserving();
+    currentHandle = null;
+    setState({ status: "needs-permission" });
+    return false;
+  }
+
+  if (permission !== "granted") {
+    stopObserving();
+    currentHandle = null;
+    setState({ status: "needs-permission" });
+    return false;
+  }
+
+  stopObserving();
+  observedFingerprint = null;
+  currentHandle = handle;
   await syncHarnessSnapshotNow();
   if (currentHandle) startObserving();
   return true;

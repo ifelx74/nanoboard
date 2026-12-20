@@ -189,6 +189,13 @@ export function RestoreBackupDialog({
         return;
       }
       const parsed = parseBackupDocument(text);
+      // A harness snapshot is a slim one-way mirror, never a restorable
+      // backup: refuse it at pick time instead of walking the user through
+      // the restore summary to a failure at apply time.
+      if (parsed.harnessSnapshot === true) {
+        setError(t("data.restore.harnessSnapshotError"));
+        return;
+      }
       setDocument(parsed);
       setCurrentCounts(await readWorkspaceCounts(db));
       setFileName(file.name);
@@ -238,6 +245,19 @@ export function RestoreBackupDialog({
       setShowPassphrase(false);
       setMode("pick");
       setError(errorMessage(cause, t("data.restore.readFailed")));
+      setUnlocking(false);
+      return;
+    }
+    if (restored.harnessSnapshot === true) {
+      setPendingEnvelopeText(null);
+      setEnvelopeMeta(null);
+      setDocument(null);
+      setCurrentCounts(null);
+      setFileName(null);
+      setPassphrase("");
+      setShowPassphrase(false);
+      setMode("pick");
+      setError(t("data.restore.harnessSnapshotError"));
       setUnlocking(false);
       return;
     }

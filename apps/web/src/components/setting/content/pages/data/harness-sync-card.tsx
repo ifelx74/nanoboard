@@ -9,12 +9,15 @@ import {
   chooseHarnessFolder,
   disconnectHarnessSync,
   isHarnessSyncSupported,
+  reconnectHarnessSync,
+  syncHarnessSnapshotNow,
 } from "@/lib/harness-sync/service";
 import { useHarnessSyncStore } from "@/store/harness-sync";
 
 /**
- * Minimal Settings → Data card for harness snapshot sync: choose/disconnect
- * plus the live status line. Guidance copy lands with the follow-up ticket.
+ * Settings → Data card for harness snapshot sync: choose/reconnect/sync-now/
+ * disconnect actions, live status, numbered guidance steps (manual fallback
+ * steps on browsers without a folder picker), and the safety warnings.
  */
 export const HarnessSyncCard = () => {
   const { t } = useTranslation("settings");
@@ -26,6 +29,9 @@ export const HarnessSyncCard = () => {
   const supported = isHarnessSyncSupported();
 
   const connected = status !== "disconnected";
+  const needsReconnect = status === "needs-permission";
+  const canSyncNow =
+    status === "connected" || status === "syncing" || status === "error";
 
   let statusText: string;
   if (!supported) {
@@ -42,21 +48,11 @@ export const HarnessSyncCard = () => {
     statusText = t("data.harnessSync.statusDisconnected");
   }
 
-  async function handleChoose() {
+  async function runBusy(action: () => Promise<unknown>) {
     if (busy) return;
     setBusy(true);
     try {
-      await chooseHarnessFolder();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleDisconnect() {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await disconnectHarnessSync();
+      await action();
     } finally {
       setBusy(false);
     }
@@ -73,9 +69,28 @@ export const HarnessSyncCard = () => {
               <Button
                 size="sm"
                 disabled={!supported || busy}
-                onClick={() => void handleChoose()}
+                onClick={() => void runBusy(() => chooseHarnessFolder())}
               >
                 {t("data.harnessSync.chooseFolder")}
+              </Button>
+            )}
+            {needsReconnect && (
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => void runBusy(() => reconnectHarnessSync())}
+              >
+                {t("data.harnessSync.reconnect")}
+              </Button>
+            )}
+            {canSyncNow && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => void runBusy(() => syncHarnessSnapshotNow())}
+              >
+                {t("data.harnessSync.syncNow")}
               </Button>
             )}
             {connected && (
@@ -83,7 +98,7 @@ export const HarnessSyncCard = () => {
                 variant="outline"
                 size="sm"
                 disabled={busy}
-                onClick={() => void handleDisconnect()}
+                onClick={() => void runBusy(() => disconnectHarnessSync())}
               >
                 {t("data.harnessSync.disconnect")}
               </Button>
@@ -109,6 +124,36 @@ export const HarnessSyncCard = () => {
           })}
         </p>
       )}
+      <p className="mt-3 text-xs font-medium">
+        {supported
+          ? t("data.harnessSync.stepsTitle")
+          : t("data.harnessSync.manualTitle")}
+      </p>
+      <ol className="mt-1 list-decimal space-y-1 pl-4 text-xs text-muted-foreground">
+        {supported ? (
+          <>
+            <li>{t("data.harnessSync.stepChooseFolder")}</li>
+            <li>{t("data.harnessSync.stepSnapshotWritten")}</li>
+            <li>{t("data.harnessSync.stepRunHarness")}</li>
+            <li>{t("data.harnessSync.stepAskHarness")}</li>
+          </>
+        ) : (
+          <>
+            <li>{t("data.harnessSync.manualStepExport")}</li>
+            <li>{t("data.harnessSync.manualStepHarness")}</li>
+            <li>{t("data.harnessSync.manualStepStale")}</li>
+          </>
+        )}
+      </ol>
+      <p className="mt-3 text-xs font-medium">
+        {t("data.harnessSync.warningsTitle")}
+      </p>
+      <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-muted-foreground">
+        <li>{t("data.harnessSync.warningPrivacy")}</li>
+        <li>{t("data.harnessSync.warningReadOnly")}</li>
+        {supported && <li>{t("data.harnessSync.warningDoNotEdit")}</li>}
+        {supported && <li>{t("data.harnessSync.warningDoNotRestore")}</li>}
+      </ul>
     </div>
   );
 };
