@@ -95,5 +95,11 @@ export interface BackupDocument {
   appVersion: string;
   /** ISO timestamp of the export. */
   exportedAt: string;
+  /**
+   * Additive harness-snapshot marker: present (`true`) only on the slim,
+   * one-way mirror written for coding harnesses — never on a real backup.
+   * Restore refuses marked documents (see `applyBackupDocument`).
+   */
+  harnessSnapshot?: true;
   tables: BackupTables;
 }

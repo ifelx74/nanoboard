@@ -1180,6 +1180,20 @@
         "unlocking": "Déverrouillage",
         "willBeDestroyed": "Sera détruit"
       },
+      "harnessSync": {
+        "chooseFolder": "Choisir un dossier",
+        "description": "Conservez un instantané allégé dans .nano/backup.json, dans un dossier choisi, pour les agents de codage.",
+        "disconnect": "Déconnecter",
+        "folder": "Dossier : {{name}}",
+        "lastSynced": "Dernière synchronisation : {{time}}",
+        "statusConnected": "Connecté.",
+        "statusDisconnected": "Aucun dossier connecté.",
+        "statusError": "Échec de la synchronisation.",
+        "statusNeedsReconnect": "Reconnexion requise — l'accès au dossier n'est plus accordé.",
+        "statusSyncing": "Synchronisation…",
+        "statusUnsupported": "Ce navigateur ne peut pas choisir de dossier — la synchronisation automatique est indisponible.",
+        "title": "Synchronisation avec l'agent de codage"
+      },
       "title": "Données"
     },
     "dialogTitle": "Paramètres",

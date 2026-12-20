@@ -1180,6 +1180,20 @@
         "unlocking": "Unlocking",
         "willBeDestroyed": "Will be destroyed"
       },
+      "harnessSync": {
+        "chooseFolder": "Choose folder",
+        "description": "Keep a slim snapshot in .nano/backup.json inside a chosen folder for coding agents.",
+        "disconnect": "Disconnect",
+        "folder": "Folder: {{name}}",
+        "lastSynced": "Last synced {{time}}",
+        "statusConnected": "Connected.",
+        "statusDisconnected": "No folder connected.",
+        "statusError": "Sync failed.",
+        "statusNeedsReconnect": "Needs reconnect — folder access is no longer granted.",
+        "statusSyncing": "Syncing…",
+        "statusUnsupported": "This browser can't pick folders — automatic sync is unavailable.",
+        "title": "Coding harness sync"
+      },
       "title": "Data"
     },
     "dialogTitle": "Settings",
