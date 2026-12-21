@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { SettingsHeading } from "../../../heading";
 import { SettingsControlItem } from "../../../control-item";
 import { ExportBackupDialog } from "./export-backup-dialog";
+import { HarnessSyncCard } from "./harness-sync-card";
 import { RestoreBackupDialog } from "./restore-backup-dialog";
 
 export const DataSettings = () => {
@@ -46,6 +47,9 @@ export const DataSettings = () => {
               </Button>
             }
           />
+        </section>
+        <section>
+          <HarnessSyncCard />
         </section>
       </div>
       <ExportBackupDialog open={exportOpen} onOpenChange={setExportOpen} />

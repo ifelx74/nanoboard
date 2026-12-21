@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "nanoboard": {
+      "command": "node",
+      "args": ["tools/nanoboard-mcp/server.mjs"]
+    }
+  }
+}

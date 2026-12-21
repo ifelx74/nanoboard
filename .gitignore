@@ -16,3 +16,6 @@ examples/
 
 # Local issues tracker
 .scratch/
+
+# nanoboard harness snapshot (personal board data — never commit)
+.nano/

@@ -114,6 +114,15 @@ here rather than to invent new language.
   tools. Distinct from backup — do not conflate.
 - **Interchange format** — the JSON layout used by task transfer
   (project metadata + tasks; ISO datetimes; `userId: null`).
+- **Harness snapshot** — an opt-in, one-way, local file mirror for coding
+  harnesses at `.nano/backup.json` in a user-chosen folder: a slim
+  backup-envelope document (`harnessSnapshot: true`; heavy tables —
+  whiteboards, previews, page assets — present but always empty) that the
+  app rewrites automatically while the tab is open and a read-only MCP
+  reader consumes. It is **not a backup** and is **never restored**
+  (restore refuses marked documents, zero writes); it carries
+  `exportedAt` so staleness is visible, and nothing ever flows back into
+  the app. Not sync — see the qualified avoidance below.
 
 ## Identity and types
 
@@ -129,7 +138,11 @@ here rather than to invent new language.
 - **Workspace** — there is no workspace entity. It survives only in
   "whole-workspace backup" and "demo workspace" (adjectives). No workspace,
   auth, account, login, user, session, or role concepts exist.
-- **Sync** — explicitly out of scope. Backup is a manual snapshot, not sync.
+- **Sync** — multi-device/two-way sync remains explicitly out of scope;
+  backup is a manual snapshot, not sync. The **harness snapshot** above
+  is the one narrow exception to the word's avoidance: an opt-in,
+  one-way local file mirror with no merge or conflict machinery — still
+  not "sync" in the multi-device sense.
 - **Server / cloud / backend / API** — nanoboard is local-first; "the browser
   is the database".
 - **Encryption** — encrypted import/export is specced but **not

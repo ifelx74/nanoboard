@@ -82,6 +82,9 @@ export function parseBackupDocument(text: string): BackupDocument {
     version,
     appVersion: asString(record.appVersion, "unknown"),
     exportedAt: asString(record.exportedAt, new Date().toISOString()),
+    ...(record.harnessSnapshot === true
+      ? { harnessSnapshot: true as const }
+      : {}),
     tables: {
       projects: asRows<Project>("projects", rawTables),
       columns: asRows<Column>("columns", rawTables),
@@ -174,6 +177,14 @@ export async function applyBackupDocument(
   document: BackupDocument,
   options?: ApplyBackupOptions,
 ): Promise<void> {
+  // A harness snapshot is a slim one-way mirror, never a restorable backup:
+  // its heavy tables are always empty, so restoring it would silently wipe
+  // whiteboards and page assets. Refuse before any write.
+  if (document.harnessSnapshot === true) {
+    throw new Error(
+      "This file is a harness snapshot, not a restorable backup — restoring it would wipe whiteboards and page assets.",
+    );
+  }
   assertValidBackupDocument(document);
 
   // Decode all `pageAssets` data URLs into binary `Blob`s *before* opening the

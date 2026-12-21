@@ -5,6 +5,7 @@ import { registerSW } from "virtual:pwa-register";
 import "@/index.css";
 import { db } from "@/lib/db/db";
 import { resetToSeed } from "@/lib/db/seed";
+import { initHarnessSync } from "@/lib/harness-sync/service";
 import { applyThemeClass, useThemeStore } from "@/store/theme";
 import { applyLocale, getResolvedLocale, useLocaleStore } from "@/store/locale";
 import { initI18n, i18n } from "@/lib/i18n/index";
@@ -33,6 +34,10 @@ useThemeStore.subscribe((state) => applyThemeClass(state.theme));
 // Same for the locale: keep the resolved language and document.lang in sync
 // with the persisted preference for the app's whole lifetime.
 useLocaleStore.subscribe((state) => applyLocale(state.locale));
+
+// Harness snapshot sync: inert unless a folder was previously connected and
+// its permission is still granted (see lib/harness-sync/service.ts).
+void initHarnessSync();
 
 i18n.on("languageChanged", () => {
   void router.invalidate();

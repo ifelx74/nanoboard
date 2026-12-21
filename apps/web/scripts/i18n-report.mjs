@@ -27,6 +27,9 @@
  *     (`ns:path`) or resolve against `common`.
  *   - `i18nKey="ns:key"` props and literals passed through the narrow
  *     `dynamicKey("ns:key")` escape hatch are counted as static usages.
+ *     A bare `i18nKey="key"` in the same tag as a `t={alias}` prop (the
+ *     `<Trans t={t} i18nKey="key" />` pattern) resolves against that alias's
+ *     hook namespace instead of the default.
  *   - Plural forms: using a base key (`overflowMore`) counts every suffixed
  *     leaf (`overflowMore_one`, `overflowMore_other`, …) as used, and a
  *     suffixed usage is represented by its family.
@@ -132,7 +135,14 @@ function collectFileKeys(source) {
   for (const match of source.matchAll(
     /\bi18nKey\s*=\s*\{?\s*(['"])([^'"]+)\1/gu,
   )) {
-    staticKeys.add(resolveKey(match[2], DEFAULT_NAMESPACE));
+    // Bare keys in a tag carrying `t={alias}` (e.g. <Trans t={t} i18nKey=…>)
+    // resolve against that alias's namespace; qualified keys pass through.
+    const tagStart = source.lastIndexOf("<", match.index);
+    const tagPrefix = tagStart >= 0 ? source.slice(tagStart, match.index) : "";
+    const tProp = tagPrefix.match(/\bt\s*=\s*\{\s*([\w$]+)\s*\}/u);
+    staticKeys.add(
+      resolveKey(match[2], tProp ? namespaceFor(tProp[1]) : DEFAULT_NAMESPACE),
+    );
   }
   for (const match of source.matchAll(/\bdynamicKey\(\s*(['"])([^'"]+)\1/gu)) {
     staticKeys.add(resolveKey(match[2], DEFAULT_NAMESPACE));

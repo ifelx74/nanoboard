@@ -1,6 +1,7 @@
 import { blobToDataUrl } from "@/lib/data-url";
 import type { NanoboardDB } from "@/lib/db/db";
 import type { PageAsset } from "@/lib/db/schema";
+import { readTableRows } from "./read-tables";
 import {
   BACKUP_FORMAT,
   BACKUP_FORMAT_VERSION,
@@ -20,25 +21,10 @@ import {
  * never trigger IndexedDB transaction auto-commit.
  */
 async function readBackupTables(db: NanoboardDB): Promise<BackupTables> {
-  const tables = {} as BackupTables;
-  let rawPageAssets: PageAsset[] = [];
-
-  await db.transaction(
-    "r",
-    BACKUP_TABLES.map((name) => db.table(name)),
-    async () => {
-      for (const name of BACKUP_TABLES) {
-        if (name === "pageAssets") {
-          rawPageAssets = await db.pageAssets.toArray();
-          tables.pageAssets = [];
-        } else {
-          (tables as unknown as Record<string, unknown[]>)[name] = await db
-            .table(name)
-            .toArray();
-        }
-      }
-    },
-  );
+  const rawTables = await readTableRows(db, BACKUP_TABLES);
+  const tables = rawTables as unknown as BackupTables;
+  const rawPageAssets = rawTables.pageAssets as unknown as PageAsset[];
+  tables.pageAssets = [];
 
   if (rawPageAssets.length > 0) {
     const serializedAssets: BackupPageAsset[] = [];
