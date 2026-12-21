@@ -1200,6 +1200,7 @@
         "statusUnsupported": "This browser can't pick folders — automatic sync is unavailable.",
         "stepAskHarness": "Ask it about your board — it has nanoboard_* tools to list projects and tasks and search your pages.",
         "stepChooseFolder": "Choose a folder — typically your code project folder.",
+        "stepReconnectAfterReload": "After you reload or reopen this tab, click Reconnect to restore folder access.",
         "stepRunHarness": "Run OpenCode or Claude Code in that same folder.",
         "stepSnapshotWritten": ".nano/backup.json is created inside it and automatically rewritten while this tab is open.",
         "stepsTitle": "How it works",
@@ -1207,6 +1208,8 @@
         "title": "Coding harness sync",
         "warningDoNotEdit": "Do not hand-edit .nano/backup.json — the next sync overwrites it.",
         "warningDoNotRestore": "Do not restore from .nano/backup.json — it is a slim snapshot, not a backup.",
+        "warningManualDoNotEdit": "Do not hand-edit .nano/backup.json — edits never flow back into nanoboard, and the next export overwrites them.",
+        "warningManualDoNotRestore": "Do not restore from the .nano/backup.json you placed there — it is only the backup you last exported, stale by now, and restoring it would replace your current board with that older export.",
         "warningPrivacy": "The file is unencrypted and contains task descriptions and page text. Only connect folders you are comfortable an agent reading.",
         "warningReadOnly": "The harness is read-only: it cannot change your board.",
         "warningsTitle": "Keep in mind"

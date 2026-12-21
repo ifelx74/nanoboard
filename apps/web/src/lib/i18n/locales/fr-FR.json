@@ -1200,6 +1200,7 @@
         "statusUnsupported": "Ce navigateur ne peut pas choisir de dossier — la synchronisation automatique est indisponible.",
         "stepAskHarness": "Interrogez-le sur votre tableau — il dispose des outils nanoboard_* pour lister projets et tâches et rechercher dans vos pages.",
         "stepChooseFolder": "Choisissez un dossier — généralement le dossier de votre projet de code.",
+        "stepReconnectAfterReload": "Après avoir rechargé ou rouvert cet onglet, cliquez sur Reconnecter pour rétablir l'accès au dossier.",
         "stepRunHarness": "Lancez OpenCode ou Claude Code dans ce même dossier.",
         "stepSnapshotWritten": ".nano/backup.json y est créé et automatiquement réécrit tant que cet onglet est ouvert.",
         "stepsTitle": "Comment ça marche",
@@ -1207,6 +1208,8 @@
         "title": "Synchronisation avec l'agent de codage",
         "warningDoNotEdit": "Ne modifiez pas .nano/backup.json à la main — la prochaine synchronisation l'écrasera.",
         "warningDoNotRestore": "Ne restaurez pas depuis .nano/backup.json — c'est un instantané allégé, pas une sauvegarde.",
+        "warningManualDoNotEdit": "Ne modifiez pas .nano/backup.json à la main — les modifications ne reviennent jamais dans nanoboard et le prochain export les écrasera.",
+        "warningManualDoNotRestore": "Ne restaurez pas depuis le .nano/backup.json que vous y avez placé — ce n'est que la sauvegarde de votre dernier export, devenue obsolète, et la restaurer remplacerait votre tableau actuel par cet export plus ancien.",
         "warningPrivacy": "Le fichier n'est pas chiffré et contient les descriptions de tâches et le texte des pages. Ne connectez que des dossiers qu'un agent peut lire sans risque.",
         "warningReadOnly": "L'agent est en lecture seule : il ne peut pas modifier votre tableau.",
         "warningsTitle": "À retenir"

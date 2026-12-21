@@ -1,12 +1,15 @@
 import { liveQuery } from "dexie";
 import { db as appDb, type NanoboardDB } from "@/lib/db/db";
-import { useHarnessSyncStore } from "@/store/harness-sync";
+import {
+  useHarnessSyncStore,
+  type HarnessSyncStore,
+} from "@/store/harness-sync";
 import {
   clearStoredHarnessFolder,
   loadStoredHarnessFolder,
   saveStoredHarnessFolder,
   type HarnessSyncFolderHandle,
-} from "./handle-store";
+} from "@/lib/db/harness-sync-store";
 import {
   createHarnessSnapshotDocument,
   readHarnessSnapshotFingerprint,
@@ -16,10 +19,13 @@ import { writeHarnessSnapshot } from "./writer";
 /** Debounce window before a change triggers a snapshot rewrite. */
 const SYNC_DEBOUNCE_MS = 1500;
 
+/** Folder-picker surface; injectable in `chooseHarnessFolder` for tests. */
+export type HarnessDirectoryPicker = (options?: {
+  mode?: "read" | "readwrite";
+}) => Promise<HarnessSyncFolderHandle>;
+
 interface DirectoryPickerWindow {
-  showDirectoryPicker?: (options?: {
-    mode?: "read" | "readwrite";
-  }) => Promise<HarnessSyncFolderHandle>;
+  showDirectoryPicker?: HarnessDirectoryPicker;
 }
 
 function directoryPickerWindow(): DirectoryPickerWindow | undefined {
@@ -40,13 +46,15 @@ let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let observedFingerprint: string | null = null;
 let syncInFlight = false;
 let syncPending = false;
+/**
+ * Epoch guard: bumped whenever observing stops (disconnect, reconnect,
+ * choose, permission loss). A sync captures the epoch at start and aborts
+ * before writing — and never touches state afterwards — when it has moved.
+ */
+let generation = 0;
 
-function setState(
-  patch: Parameters<
-    ReturnType<typeof useHarnessSyncStore.getState>["applyState"]
-  >[0],
-): void {
-  useHarnessSyncStore.getState().applyState(patch);
+function setState(patch: Partial<HarnessSyncStore>): void {
+  useHarnessSyncStore.setState(patch);
 }
 
 function errorMessageOf(cause: unknown): string {
@@ -58,6 +66,20 @@ function isAbortError(cause: unknown): boolean {
     typeof cause === "object" &&
     cause !== null &&
     (cause as { name?: unknown }).name === "AbortError"
+  );
+}
+
+/**
+ * Write failures caused by lost folder permission must surface as
+ * needs-permission (so the card offers Reconnect), never a stranded error.
+ */
+function isPermissionError(cause: unknown): boolean {
+  if (typeof cause !== "object" || cause === null) return false;
+  const name = (cause as { name?: unknown }).name;
+  return (
+    name === "NotAllowedError" ||
+    name === "SecurityError" ||
+    name === "InvalidStateError"
   );
 }
 
@@ -86,13 +108,19 @@ export async function syncHarnessSnapshotNow(): Promise<void> {
   }
   syncInFlight = true;
   const handle = currentHandle;
+  const capturedGeneration = generation;
+  const isStale = () =>
+    capturedGeneration !== generation || currentHandle !== handle;
   setState({ status: "syncing", errorMessage: null });
   try {
     const fingerprintBefore = await readHarnessSnapshotFingerprint(activeDb);
+    if (isStale()) return;
     const document = await createHarnessSnapshotDocument(activeDb);
-    await writeHarnessSnapshot(handle, document);
-    if (currentHandle !== handle) return;
+    if (isStale()) return;
+    await writeHarnessSnapshot(handle, document, { isStale });
+    if (isStale()) return;
     const fingerprintAfter = await readHarnessSnapshotFingerprint(activeDb);
+    if (isStale()) return;
     observedFingerprint = fingerprintAfter;
     if (fingerprintAfter !== fingerprintBefore) syncPending = true;
     setState({
@@ -101,8 +129,14 @@ export async function syncHarnessSnapshotNow(): Promise<void> {
       errorMessage: null,
     });
   } catch (cause) {
-    if (currentHandle === handle) {
-      setState({ status: "error", errorMessage: errorMessageOf(cause) });
+    if (!isStale()) {
+      if (isPermissionError(cause)) {
+        syncPending = false;
+        stopObserving();
+        setState({ status: "needs-permission", errorMessage: null });
+      } else {
+        setState({ status: "error", errorMessage: errorMessageOf(cause) });
+      }
     }
   } finally {
     syncInFlight = false;
@@ -123,12 +157,30 @@ function scheduleSync(): void {
 }
 
 function stopObserving(): void {
+  // Invalidates any in-flight sync (see `generation` above).
+  generation++;
   unsubscribe?.();
   unsubscribe = null;
   if (debounceTimer) {
     clearTimeout(debounceTimer);
     debounceTimer = null;
   }
+}
+
+/**
+ * Activate a permitted handle: stop any previous observation, write a fresh
+ * snapshot immediately, then resume observing. The one stop→sync→observe
+ * sequence shared by init, choose, and reconnect.
+ */
+async function activateHandle(handle: HarnessSyncFolderHandle): Promise<void> {
+  stopObserving();
+  const activatedGeneration = generation;
+  observedFingerprint = null;
+  currentHandle = handle;
+  await syncHarnessSnapshotNow();
+  // A permission failure or disconnect during the sync bumps the generation
+  // (via stopObserving); observing must not restart in that case.
+  if (currentHandle && generation === activatedGeneration) startObserving();
 }
 
 function startObserving(): void {
@@ -181,9 +233,7 @@ export async function initHarnessSync(
     return;
   }
 
-  currentHandle = stored.handle;
-  await syncHarnessSnapshotNow();
-  if (currentHandle) startObserving();
+  await activateHandle(stored.handle);
 }
 
 /**
@@ -192,14 +242,16 @@ export async function initHarnessSync(
  */
 export async function chooseHarnessFolder(
   database: NanoboardDB = appDb,
+  picker?: HarnessDirectoryPicker,
 ): Promise<boolean> {
-  const picker = directoryPickerWindow()?.showDirectoryPicker;
-  if (typeof picker !== "function") return false;
+  const showDirectoryPicker =
+    picker ?? directoryPickerWindow()?.showDirectoryPicker;
+  if (typeof showDirectoryPicker !== "function") return false;
   activeDb = database;
 
   let handle: HarnessSyncFolderHandle;
   try {
-    handle = await picker({ mode: "readwrite" });
+    handle = await showDirectoryPicker({ mode: "readwrite" });
   } catch (cause) {
     if (isAbortError(cause)) return false;
     setState({ status: "error", errorMessage: errorMessageOf(cause) });
@@ -213,12 +265,8 @@ export async function chooseHarnessFolder(
     return false;
   }
 
-  stopObserving();
-  observedFingerprint = null;
-  currentHandle = handle;
   setState({ folderName: handle.name, errorMessage: null });
-  await syncHarnessSnapshotNow();
-  if (currentHandle) startObserving();
+  await activateHandle(handle);
   return true;
 }
 
@@ -278,11 +326,7 @@ export async function reconnectHarnessSync(
     return false;
   }
 
-  stopObserving();
-  observedFingerprint = null;
-  currentHandle = handle;
-  await syncHarnessSnapshotNow();
-  if (currentHandle) startObserving();
+  await activateHandle(handle);
   return true;
 }
 

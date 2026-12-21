@@ -32,10 +32,14 @@ export const HARNESS_SNAPSHOT_FILENAME = "backup.json";
 /**
  * Write the serialized (minified) snapshot to `.nano/backup.json` inside the
  * chosen folder, overwriting any existing file. Write failures propagate.
+ * When `isStale` is supplied and reports true once the writable is open
+ * (the caller disconnected or reconnected mid-flight), the write is aborted
+ * before any data lands.
  */
 export async function writeHarnessSnapshot(
   directory: HarnessDirectoryHandleLike,
   document: BackupDocument,
+  options?: { isStale?: () => boolean },
 ): Promise<void> {
   const nanoDirectory = await directory.getDirectoryHandle(
     HARNESS_SNAPSHOT_DIRECTORY,
@@ -45,6 +49,14 @@ export async function writeHarnessSnapshot(
     create: true,
   });
   const writable = await file.createWritable();
+  if (options?.isStale?.()) {
+    try {
+      await writable.abort?.();
+    } catch {
+      // Best-effort abort of a stale write; nothing was written.
+    }
+    return;
+  }
   try {
     await writable.write(serializeBackupDocument(document));
     await writable.close();

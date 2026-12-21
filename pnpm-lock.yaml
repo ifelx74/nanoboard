@@ -325,6 +325,8 @@ importers:
 
   packages/typescript-config: {}
 
+  tools/nanoboard-mcp: {}
+
 packages:
 
   '@antfu/install-pkg@2.1.0':

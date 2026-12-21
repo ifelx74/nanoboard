@@ -1,4 +1,5 @@
 import type { NanoboardDB } from "@/lib/db/db";
+import { readTableRows } from "@/lib/backup/read-tables";
 import {
   BACKUP_FORMAT,
   BACKUP_FORMAT_VERSION,
@@ -39,17 +40,7 @@ const HEAVY_TABLES: readonly BackupTableName[] = [
 export async function createHarnessSnapshotDocument(
   db: NanoboardDB,
 ): Promise<BackupDocument> {
-  const carried = {} as Record<HarnessSnapshotTableName, unknown[]>;
-
-  await db.transaction(
-    "r",
-    HARNESS_SNAPSHOT_TABLES.map((name) => db.table(name)),
-    async () => {
-      for (const name of HARNESS_SNAPSHOT_TABLES) {
-        carried[name] = await db.table(name).toArray();
-      }
-    },
-  );
+  const carried = await readTableRows(db, HARNESS_SNAPSHOT_TABLES);
 
   const tables = {} as BackupDocument["tables"];
   for (const name of BACKUP_TABLES) {
@@ -90,43 +81,36 @@ function hashString(value: string): string {
 export async function readHarnessSnapshotFingerprint(
   db: NanoboardDB,
 ): Promise<string> {
+  // One exported carried-tables list drives both snapshot production and
+  // fingerprinting; the two timestamp-less tables get content-aware parts,
+  // every other carried table contributes id + updatedAt.
+  const carried = await readTableRows(db, HARNESS_SNAPSHOT_TABLES);
   const lines: string[] = [];
 
-  const timestamped = [
-    "projects",
-    "columns",
-    "tasks",
-    "labels",
-    "taskResources",
-    "stickies",
-    "pages",
-  ] as const;
-  for (const name of timestamped) {
-    const rows = (await db.table(name).toArray()) as {
-      id: string;
-      updatedAt: number;
-    }[];
-    const parts = rows.map((row) => `${row.id}:${row.updatedAt}`).sort();
-    lines.push(`${name}#${rows.length}#${parts.join(",")}`);
+  for (const name of HARNESS_SNAPSHOT_TABLES) {
+    if (name === "taskLabels") {
+      const rows = carried.taskLabels as { taskId: string; labelId: string }[];
+      const parts = rows.map((row) => `${row.taskId}:${row.labelId}`).sort();
+      lines.push(`taskLabels#${rows.length}#${parts.join(",")}`);
+    } else if (name === "pageContents") {
+      const rows = carried.pageContents as {
+        pageId: string;
+        contentJson: unknown;
+        contentText: string;
+      }[];
+      const parts = rows
+        .map((row) => {
+          const json = JSON.stringify(row.contentJson);
+          return `${row.pageId}:${row.contentText.length}:${json.length}:${hashString(row.contentText)}:${hashString(json)}`;
+        })
+        .sort();
+      lines.push(`pageContents#${rows.length}#${parts.join(",")}`);
+    } else {
+      const rows = carried[name] as { id: string; updatedAt: number }[];
+      const parts = rows.map((row) => `${row.id}:${row.updatedAt}`).sort();
+      lines.push(`${name}#${rows.length}#${parts.join(",")}`);
+    }
   }
-
-  const taskLabels = (await db.taskLabels.toArray()) as {
-    taskId: string;
-    labelId: string;
-  }[];
-  const labelParts = taskLabels
-    .map((row) => `${row.taskId}:${row.labelId}`)
-    .sort();
-  lines.push(`taskLabels#${taskLabels.length}#${labelParts.join(",")}`);
-
-  const pageContents = await db.pageContents.toArray();
-  const contentParts = pageContents
-    .map((row) => {
-      const json = JSON.stringify(row.contentJson);
-      return `${row.pageId}:${row.contentText.length}:${json.length}:${hashString(row.contentText)}:${hashString(json)}`;
-    })
-    .sort();
-  lines.push(`pageContents#${pageContents.length}#${contentParts.join(",")}`);
 
   return lines.join("\n");
 }

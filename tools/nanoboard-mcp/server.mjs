@@ -15,7 +15,18 @@ import readline from "node:readline";
 
 const SERVER_INFO = { name: "nanoboard", version: "0.1.0" };
 const DEFAULT_PROTOCOL = "2024-11-05";
-const REQUIRED_TABLES = ["projects", "columns", "tasks", "labels", "taskLabels", "pages", "pageContents"];
+// Cross-runtime contract: the reader validates the snapshot envelope without
+// sharing code with the TS writer (which owns its carried-tables list in
+// snapshot.ts). Keep the two in sync by hand when the snapshot shape changes.
+const REQUIRED_TABLES = [
+  "projects",
+  "columns",
+  "tasks",
+  "labels",
+  "taskLabels",
+  "pages",
+  "pageContents",
+];
 
 const TOOLS = [
   {
@@ -31,9 +42,19 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        projectKey: { type: "string", description: "Project key filter, e.g. WR (case-insensitive)." },
-        column: { type: "string", description: "Column filter: slug (in-progress) or display name (In Progress), case-insensitive." },
-        includeArchived: { type: "boolean", description: "Include archived tasks. Defaults to false." },
+        projectKey: {
+          type: "string",
+          description: "Project key filter, e.g. WR (case-insensitive).",
+        },
+        column: {
+          type: "string",
+          description:
+            "Column filter: slug (in-progress) or display name (In Progress), case-insensitive.",
+        },
+        includeArchived: {
+          type: "boolean",
+          description: "Include archived tasks. Defaults to false.",
+        },
       },
     },
   },
@@ -44,7 +65,12 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       required: ["taskKey"],
-      properties: { taskKey: { type: "string", description: "Task key, e.g. WR-1 (case-insensitive project key)." } },
+      properties: {
+        taskKey: {
+          type: "string",
+          description: "Task key, e.g. WR-1 (case-insensitive project key).",
+        },
+      },
     },
   },
   {
@@ -55,9 +81,19 @@ const TOOLS = [
       type: "object",
       required: ["query"],
       properties: {
-        query: { type: "string", description: "Text to find in page titles and body text (case-insensitive)." },
-        projectKey: { type: "string", description: "Optional project key filter, e.g. WR." },
-        includeArchived: { type: "boolean", description: "Include archived pages. Defaults to false." },
+        query: {
+          type: "string",
+          description:
+            "Text to find in page titles and body text (case-insensitive).",
+        },
+        projectKey: {
+          type: "string",
+          description: "Optional project key filter, e.g. WR.",
+        },
+        includeArchived: {
+          type: "boolean",
+          description: "Include archived pages. Defaults to false.",
+        },
       },
     },
   },
@@ -69,7 +105,9 @@ class ToolError extends Error {}
 
 function snapshotPath() {
   const override = process.env.NANOBOARD_SNAPSHOT_PATH;
-  return override ? path.resolve(override) : path.join(process.cwd(), ".nano", "backup.json");
+  return override
+    ? path.resolve(override)
+    : path.join(process.cwd(), ".nano", "backup.json");
 }
 
 async function loadSnapshot() {
@@ -84,25 +122,39 @@ async function loadSnapshot() {
           `Export a backup from nanoboard (Settings → Data) and save it there, or connect a folder in the Coding harness sync card.`,
       );
     }
-    throw new ToolError(`could not read nanoboard snapshot at ${file}: ${err.message}`);
+    throw new ToolError(
+      `could not read nanoboard snapshot at ${file}: ${err.message}`,
+    );
   }
   let doc;
   try {
     doc = JSON.parse(raw);
   } catch (err) {
-    throw new ToolError(`nanoboard snapshot at ${file} is corrupt: invalid JSON (${err.message}). Re-export the snapshot and try again.`);
+    throw new ToolError(
+      `nanoboard snapshot at ${file} is corrupt: invalid JSON (${err.message}). Re-export the snapshot and try again.`,
+    );
   }
   const notBackup = () =>
     new ToolError(
       `file at ${file} is not a nanoboard-backup snapshot (expected format "nanoboard-backup" with exportedAt and tables). ` +
         `Place a nanoboard backup export at .nano/backup.json and try again.`,
     );
-  if (!doc || typeof doc !== "object" || doc.format !== "nanoboard-backup" || typeof doc.exportedAt !== "string" || !doc.exportedAt || !doc.tables || typeof doc.tables !== "object") {
+  if (
+    !doc ||
+    typeof doc !== "object" ||
+    doc.format !== "nanoboard-backup" ||
+    typeof doc.exportedAt !== "string" ||
+    !doc.exportedAt ||
+    !doc.tables ||
+    typeof doc.tables !== "object"
+  ) {
     throw notBackup();
   }
   for (const name of REQUIRED_TABLES) {
     if (!Array.isArray(doc.tables[name])) {
-      throw new ToolError(`nanoboard snapshot at ${file} is corrupt: missing or invalid "${name}" table. Re-export the snapshot and try again.`);
+      throw new ToolError(
+        `nanoboard snapshot at ${file} is corrupt: missing or invalid "${name}" table. Re-export the snapshot and try again.`,
+      );
     }
   }
   if (!Array.isArray(doc.tables.taskResources)) doc.tables.taskResources = [];
@@ -127,7 +179,8 @@ function buildContext(doc) {
     if (!labelsByTask.has(link.taskId)) labelsByTask.set(link.taskId, []);
     labelsByTask.get(link.taskId).push(label.name);
   }
-  for (const names of labelsByTask.values()) names.sort((a, b) => a.localeCompare(b));
+  for (const names of labelsByTask.values())
+    names.sort((a, b) => a.localeCompare(b));
 
   const resourcesByTask = new Map();
   for (const r of t.taskResources) {
@@ -149,14 +202,19 @@ function buildContext(doc) {
   };
 }
 
-function taskKeyOf(ctx, task) {
-  const project = ctx.projectById.get(task.projectId);
-  return project ? `${String(project.slug).toUpperCase()}-${task.number}` : null;
+function projectKeyOf(project) {
+  return project ? String(project.slug).toUpperCase() : null;
+}
+
+function taskKeyOf(project, task) {
+  const projectKey = projectKeyOf(project);
+  return projectKey && task ? `${projectKey}-${task.number}` : null;
 }
 
 function columnOf(ctx, task) {
   const column = ctx.columnById.get(task.columnId);
-  if (column) return { name: column.name, slug: column.slug, position: column.position };
+  if (column)
+    return { name: column.name, slug: column.slug, position: column.position };
   const slug = task.status ?? "";
   return { name: slug, slug, position: 0 };
 }
@@ -165,9 +223,9 @@ function summarizeTask(ctx, task, { detail = false } = {}) {
   const project = ctx.projectById.get(task.projectId);
   const column = columnOf(ctx, task);
   const summary = {
-    taskKey: taskKeyOf(ctx, task),
+    taskKey: taskKeyOf(project, task),
     title: task.title,
-    projectKey: project ? String(project.slug).toUpperCase() : null,
+    projectKey: projectKeyOf(project),
     columnName: column.name,
     columnSlug: column.slug,
     priority: task.priority,
@@ -177,14 +235,18 @@ function summarizeTask(ctx, task, { detail = false } = {}) {
   if (task.dueDate) summary.dueDate = task.dueDate;
   if (task.parentId) {
     const parent = ctx.taskById.get(task.parentId);
-    summary.parentTaskKey = parent ? taskKeyOf(ctx, parent) : null;
+    summary.parentTaskKey = parent
+      ? taskKeyOf(ctx.projectById.get(parent.projectId), parent)
+      : null;
   }
   if (task.archivedAt) summary.archivedAt = task.archivedAt;
   if (detail) {
     summary.description = task.description ?? "";
     summary.resources = ctx.resourcesByTask.get(task.id) ?? [];
+    // Archived subtasks follow the same handling as list_tasks: excluded
+    // from the work surfaces by default, so they never leak here either.
     const subtasks = ctx.tasks
-      .filter((t) => t.parentId === task.id)
+      .filter((t) => t.parentId === task.id && !t.archivedAt)
       .sort(byTaskDisplay(ctx))
       .map((t) => summarizeTask(ctx, t));
     summary.subtasks = subtasks;
@@ -196,7 +258,10 @@ function byProjectPosition(ctx) {
   return (a, b) => {
     const pa = ctx.projectById.get(a.projectId);
     const pb = ctx.projectById.get(b.projectId);
-    return ((pa?.position ?? 0) - (pb?.position ?? 0)) || String(pa?.slug ?? "").localeCompare(String(pb?.slug ?? ""));
+    return (
+      (pa?.position ?? 0) - (pb?.position ?? 0) ||
+      String(pa?.slug ?? "").localeCompare(String(pb?.slug ?? ""))
+    );
   };
 }
 
@@ -210,7 +275,10 @@ function byTaskDisplay(ctx) {
 }
 
 function normalizeColumnFilter(value) {
-  return String(value).trim().toLowerCase().replace(/[\s_]+/g, "-");
+  return String(value)
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, "-");
 }
 
 function matchesColumn(ctx, task, filter) {
@@ -226,16 +294,19 @@ function matchesColumn(ctx, task, filter) {
 
 // ---------- tools ----------
 
-function argString(args, ...names) {
-  for (const name of names) {
-    if (typeof args?.[name] === "string" && args[name].trim()) return args[name];
-  }
-  return undefined;
+// Only the argument names advertised in the tool schemas above are read;
+// undocumented aliases are not accepted.
+function argString(args, name) {
+  return typeof args?.[name] === "string" && args[name].trim()
+    ? args[name]
+    : undefined;
 }
 
 function toolListProjects(ctx) {
   const projects = [...ctx.projects].sort(
-    (a, b) => (a.position ?? 0) - (b.position ?? 0) || String(a.slug).localeCompare(String(b.slug)),
+    (a, b) =>
+      (a.position ?? 0) - (b.position ?? 0) ||
+      String(a.slug).localeCompare(String(b.slug)),
   );
   return {
     exportedAt: ctx.exportedAt,
@@ -243,7 +314,7 @@ function toolListProjects(ctx) {
       const tasks = ctx.tasks.filter((t) => t.projectId === project.id);
       const archived = tasks.filter((t) => t.archivedAt).length;
       return {
-        projectKey: String(project.slug).toUpperCase(),
+        projectKey: projectKeyOf(project),
         name: project.name,
         ...(project.description ? { description: project.description } : {}),
         taskCount: tasks.length - archived,
@@ -255,9 +326,9 @@ function toolListProjects(ctx) {
 }
 
 function toolListTasks(ctx, args) {
-  const projectKey = argString(args, "projectKey", "project", "project_key");
-  const column = argString(args, "column", "columnSlug", "column_slug", "status");
-  const includeArchived = args?.includeArchived === true || args?.include_archived === true;
+  const projectKey = argString(args, "projectKey");
+  const column = argString(args, "column");
+  const includeArchived = args?.includeArchived === true;
   const wantedProject = projectKey?.trim().toUpperCase();
 
   const tasks = ctx.tasks
@@ -265,10 +336,10 @@ function toolListTasks(ctx, args) {
     .filter((t) => {
       if (!wantedProject) return true;
       const project = ctx.projectById.get(t.projectId);
-      return project && String(project.slug).toUpperCase() === wantedProject;
+      return projectKeyOf(project) === wantedProject;
     })
     .filter((t) => !column || matchesColumn(ctx, t, column))
-    .filter((t) => taskKeyOf(ctx, t) !== null)
+    .filter((t) => taskKeyOf(ctx.projectById.get(t.projectId), t) !== null)
     .sort(byTaskDisplay(ctx))
     .map((t) => summarizeTask(ctx, t));
 
@@ -283,33 +354,45 @@ function toolListTasks(ctx, args) {
 
 function parseTaskKey(raw) {
   const match = /^([A-Za-z0-9]{1,5})-(\d+)$/.exec(raw.trim());
-  if (!match) throw new ToolError(`invalid task key "${raw}" (expected e.g. WR-1).`);
+  if (!match)
+    throw new ToolError(`invalid task key "${raw}" (expected e.g. WR-1).`);
   return { projectKey: match[1].toUpperCase(), number: Number(match[2]) };
 }
 
 function toolGetTask(ctx, args) {
-  const raw = argString(args, "taskKey", "task_key", "key");
-  if (!raw) throw new ToolError(`nanoboard_get_task requires a taskKey argument (e.g. "WR-1").`);
+  const raw = argString(args, "taskKey");
+  if (!raw)
+    throw new ToolError(
+      `nanoboard_get_task requires a taskKey argument (e.g. "WR-1").`,
+    );
   const { projectKey, number } = parseTaskKey(raw);
   const task = ctx.tasks.find((t) => {
     const project = ctx.projectById.get(t.projectId);
-    return project && String(project.slug).toUpperCase() === projectKey && t.number === number;
+    return projectKeyOf(project) === projectKey && t.number === number;
   });
-  if (!task) throw new ToolError(`no task found for task key ${projectKey}-${number} in this snapshot.`);
-  return { exportedAt: ctx.exportedAt, task: summarizeTask(ctx, task, { detail: true }) };
+  if (!task)
+    throw new ToolError(
+      `no task found for task key ${projectKey}-${number} in this snapshot.`,
+    );
+  return {
+    exportedAt: ctx.exportedAt,
+    task: summarizeTask(ctx, task, { detail: true }),
+  };
 }
 
 function extractJsonText(node, out = []) {
   if (!node || typeof node !== "object") return out;
   if (typeof node.text === "string") out.push(node.text);
-  if (Array.isArray(node.content)) for (const child of node.content) extractJsonText(child, out);
+  if (Array.isArray(node.content))
+    for (const child of node.content) extractJsonText(child, out);
   return out;
 }
 
 function pageBodyText(ctx, page) {
   const content = ctx.pageContentByPageId.get(page.id);
   if (!content) return "";
-  if (typeof content.contentText === "string" && content.contentText.trim()) return content.contentText;
+  if (typeof content.contentText === "string" && content.contentText.trim())
+    return content.contentText;
   return extractJsonText(content.contentJson).join("\n");
 }
 
@@ -323,36 +406,48 @@ function makeSnippet(body, title, query) {
 }
 
 function toolSearchPages(ctx, args) {
-  const query = argString(args, "query", "q", "text");
-  if (!query) throw new ToolError(`nanoboard_search_pages requires a non-empty query argument.`);
+  const query = argString(args, "query");
+  if (!query)
+    throw new ToolError(
+      `nanoboard_search_pages requires a non-empty query argument.`,
+    );
   const needle = query.trim().toLowerCase();
-  const projectKey = argString(args, "projectKey", "project", "project_key")?.trim().toUpperCase();
-  const includeArchived = args?.includeArchived === true || args?.include_archived === true;
+  const projectKey = argString(args, "projectKey")?.trim().toUpperCase();
+  const includeArchived = args?.includeArchived === true;
 
   const pages = ctx.pages
     .filter((p) => includeArchived || !p.archivedAt)
     .filter((p) => {
       if (!projectKey) return true;
       const project = ctx.projectById.get(p.projectId);
-      return project && String(project.slug).toUpperCase() === projectKey;
+      return projectKeyOf(project) === projectKey;
     })
     .map((page) => {
       const project = ctx.projectById.get(page.projectId);
       const body = pageBodyText(ctx, page);
-      const inTitle = String(page.title ?? "").toLowerCase().includes(needle);
+      const inTitle = String(page.title ?? "")
+        .toLowerCase()
+        .includes(needle);
       const inBody = body.toLowerCase().includes(needle);
       if (!inTitle && !inBody) return null;
       return {
         title: page.title || "",
-        projectKey: project ? String(project.slug).toUpperCase() : null,
+        projectKey: projectKeyOf(project),
         projectName: project?.name ?? null,
         snippet: makeSnippet(body, page.title, query.trim()),
-        matchedIn: [...(inTitle ? ["title"] : []), ...(inBody ? ["content"] : [])],
+        matchedIn: [
+          ...(inTitle ? ["title"] : []),
+          ...(inBody ? ["content"] : []),
+        ],
         _projectPosition: project?.position ?? 0,
       };
     })
     .filter(Boolean)
-    .sort((a, b) => a._projectPosition - b._projectPosition || a.title.localeCompare(b.title))
+    .sort(
+      (a, b) =>
+        a._projectPosition - b._projectPosition ||
+        a.title.localeCompare(b.title),
+    )
     .map(({ _projectPosition, ...page }) => page);
 
   return { exportedAt: ctx.exportedAt, query: query.trim(), pages };
@@ -362,11 +457,18 @@ async function callTool(name, args = {}) {
   const doc = await loadSnapshot(); // fresh read on every call — never cached
   const ctx = buildContext(doc);
   switch (name) {
-    case "nanoboard_list_projects": return toolListProjects(ctx);
-    case "nanoboard_list_tasks": return toolListTasks(ctx, args);
-    case "nanoboard_get_task": return toolGetTask(ctx, args);
-    case "nanoboard_search_pages": return toolSearchPages(ctx, args);
-    default: throw new ToolError(`unknown tool "${name}". Available: ${TOOLS.map((t) => t.name).join(", ")}.`);
+    case "nanoboard_list_projects":
+      return toolListProjects(ctx);
+    case "nanoboard_list_tasks":
+      return toolListTasks(ctx, args);
+    case "nanoboard_get_task":
+      return toolGetTask(ctx, args);
+    case "nanoboard_search_pages":
+      return toolSearchPages(ctx, args);
+    default:
+      throw new ToolError(
+        `unknown tool "${name}". Available: ${TOOLS.map((t) => t.name).join(", ")}.`,
+      );
   }
 }
 
@@ -378,7 +480,10 @@ function toolResult(payload) {
 }
 
 function toolErrorResult(err) {
-  return { content: [{ type: "text", text: `Error: ${err.message}` }], isError: true };
+  return {
+    content: [{ type: "text", text: `Error: ${err.message}` }],
+    isError: true,
+  };
 }
 
 // ---------- MCP stdio transport (newline-delimited JSON-RPC 2.0) ----------
@@ -394,9 +499,13 @@ async function handleMessage(msg) {
       case "initialize": {
         const requested = msg.params?.protocolVersion;
         send({
-          jsonrpc: "2.0", id: msg.id,
+          jsonrpc: "2.0",
+          id: msg.id,
           result: {
-            protocolVersion: typeof requested === "string" && requested ? requested : DEFAULT_PROTOCOL,
+            protocolVersion:
+              typeof requested === "string" && requested
+                ? requested
+                : DEFAULT_PROTOCOL,
             capabilities: { tools: {} },
             serverInfo: SERVER_INFO,
             instructions:
@@ -409,7 +518,8 @@ async function handleMessage(msg) {
         if (!isNotification) send({ jsonrpc: "2.0", id: msg.id, result: {} });
         return;
       case "tools/list":
-        if (!isNotification) send({ jsonrpc: "2.0", id: msg.id, result: { tools: TOOLS } });
+        if (!isNotification)
+          send({ jsonrpc: "2.0", id: msg.id, result: { tools: TOOLS } });
         return;
       case "tools/call": {
         if (isNotification) return;
@@ -417,22 +527,33 @@ async function handleMessage(msg) {
         const args = msg.params?.arguments ?? {};
         let result;
         try {
-          if (typeof name !== "string" || !name) throw new ToolError("tools/call requires a tool name.");
+          if (typeof name !== "string" || !name)
+            throw new ToolError("tools/call requires a tool name.");
           result = toolResult(await callTool(name, args));
         } catch (err) {
-          result = toolErrorResult(err instanceof ToolError ? err : new ToolError(err.message));
+          result = toolErrorResult(
+            err instanceof ToolError ? err : new ToolError(err.message),
+          );
         }
         send({ jsonrpc: "2.0", id: msg.id, result });
         return;
       }
       default:
         if (!isNotification) {
-          send({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: `method not found: ${msg.method}` } });
+          send({
+            jsonrpc: "2.0",
+            id: msg.id,
+            error: { code: -32601, message: `method not found: ${msg.method}` },
+          });
         }
     }
   } catch (err) {
     if (!isNotification) {
-      send({ jsonrpc: "2.0", id: msg.id, error: { code: -32603, message: String(err?.message ?? err) } });
+      send({
+        jsonrpc: "2.0",
+        id: msg.id,
+        error: { code: -32603, message: String(err?.message ?? err) },
+      });
     }
   }
 }
@@ -445,7 +566,11 @@ rl.on("line", (line) => {
   try {
     msg = JSON.parse(trimmed);
   } catch {
-    send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error: invalid JSON" } });
+    send({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: -32700, message: "parse error: invalid JSON" },
+    });
     return;
   }
   if (Array.isArray(msg)) {

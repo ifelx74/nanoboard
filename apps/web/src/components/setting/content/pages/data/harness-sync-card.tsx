@@ -134,6 +134,7 @@ export const HarnessSyncCard = () => {
           <>
             <li>{t("data.harnessSync.stepChooseFolder")}</li>
             <li>{t("data.harnessSync.stepSnapshotWritten")}</li>
+            <li>{t("data.harnessSync.stepReconnectAfterReload")}</li>
             <li>{t("data.harnessSync.stepRunHarness")}</li>
             <li>{t("data.harnessSync.stepAskHarness")}</li>
           </>
@@ -151,8 +152,17 @@ export const HarnessSyncCard = () => {
       <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-muted-foreground">
         <li>{t("data.harnessSync.warningPrivacy")}</li>
         <li>{t("data.harnessSync.warningReadOnly")}</li>
-        {supported && <li>{t("data.harnessSync.warningDoNotEdit")}</li>}
-        {supported && <li>{t("data.harnessSync.warningDoNotRestore")}</li>}
+        {supported ? (
+          <>
+            <li>{t("data.harnessSync.warningDoNotEdit")}</li>
+            <li>{t("data.harnessSync.warningDoNotRestore")}</li>
+          </>
+        ) : (
+          <>
+            <li>{t("data.harnessSync.warningManualDoNotEdit")}</li>
+            <li>{t("data.harnessSync.warningManualDoNotRestore")}</li>
+          </>
+        )}
       </ul>
     </div>
   );

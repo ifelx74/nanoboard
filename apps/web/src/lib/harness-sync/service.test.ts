@@ -6,80 +6,13 @@ import {
   TEST_NOW,
 } from "../db/test-db";
 import { useHarnessSyncStore } from "@/store/harness-sync";
-import type { HarnessSyncFolderHandle } from "./handle-store";
 import {
+  chooseHarnessFolder,
   disconnectHarnessSync,
   reconnectHarnessSync,
   syncHarnessSnapshotNow,
 } from "./service";
-import type { HarnessFileHandleLike, HarnessWritableLike } from "./writer";
-
-/** In-memory fake folder handle recording permission requests and files. */
-class FakeFolderHandle implements HarnessSyncFolderHandle {
-  files = new Map<string, string>();
-  private dirs = new Map<string, FakeFolderHandle>();
-  requestModes: Array<"read" | "readwrite" | undefined> = [];
-
-  constructor(
-    readonly name: string,
-    private requested: PermissionState,
-    private prefix = "",
-  ) {}
-
-  async queryPermission(): Promise<PermissionState> {
-    return "prompt";
-  }
-
-  async requestPermission(descriptor?: {
-    mode?: "read" | "readwrite";
-  }): Promise<PermissionState> {
-    this.requestModes.push(descriptor?.mode);
-    return this.requested;
-  }
-
-  async getDirectoryHandle(
-    name: string,
-    options?: { create?: boolean },
-  ): Promise<FakeFolderHandle> {
-    const existing = this.dirs.get(name);
-    if (existing) return existing;
-    if (!options?.create) throw new Error(`no such directory ${name}`);
-    const dir = new FakeFolderHandle(
-      name,
-      this.requested,
-      `${this.prefix}${name}/`,
-    );
-    this.dirs.set(name, dir);
-    return dir;
-  }
-
-  async getFileHandle(
-    name: string,
-    options?: { create?: boolean },
-  ): Promise<HarnessFileHandleLike> {
-    if (!options?.create && !this.files.has(name)) {
-      throw new Error(`no such file ${name}`);
-    }
-    const files = this.files;
-    const path = `${this.prefix}${name}`;
-    const writable: HarnessWritableLike = {
-      async write(data: string) {
-        files.set(path, data);
-      },
-      async close() {},
-    };
-    return {
-      async createWritable() {
-        return writable;
-      },
-    };
-  }
-
-  /** Read a file written under `.nano/backup.json` inside this folder. */
-  snapshotText(): string | undefined {
-    return this.dirs.get(".nano")?.files.get(".nano/backup.json");
-  }
-}
+import { FakeFolderHandle } from "./test-handles";
 
 async function waitForSnapshot(
   handle: FakeFolderHandle,
@@ -181,6 +114,80 @@ describe("reconnectHarnessSync", () => {
     expect(state.status).toBe("connected");
     expect(state.lastSyncedAt).not.toBeNull();
     expect(state.lastSyncedAt ?? 0).toBeGreaterThanOrEqual(firstSyncedAt ?? 0);
+
+    await db.close();
+  });
+
+  it("mid-session permission loss moves to needs-permission so reconnect is offered", async () => {
+    const db = createTestDb();
+    await seedTestDb(db, buildTestContents());
+    const handle = new FakeFolderHandle("my-project", "granted");
+    expect(await reconnectHarnessSync(db, handle)).toBe(true);
+    expect(useHarnessSyncStore.getState().status).toBe("connected");
+
+    const denied = new Error("permission denied");
+    denied.name = "NotAllowedError";
+    handle.failWritesWith(denied);
+
+    await syncHarnessSnapshotNow();
+
+    const state = useHarnessSyncStore.getState();
+    expect(state.status).toBe("needs-permission");
+    expect(state.folderName).toBe("my-project");
+
+    await db.close();
+  });
+
+  it("disconnect during an in-flight write stops the write and stays disconnected", async () => {
+    const db = createTestDb();
+    await seedTestDb(db, buildTestContents());
+    const handle = new FakeFolderHandle("my-project", "granted");
+    expect(await reconnectHarnessSync(db, handle)).toBe(true);
+    expect(handle.snapshotText()).toContain("Test task");
+
+    await db.tasks.update("task-1", {
+      title: "Should not be written",
+      updatedAt: TEST_NOW + 3000,
+    });
+
+    let releaseGate = () => {};
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    handle.gateCreateWritable(gate);
+
+    const pending = syncHarnessSnapshotNow();
+    await handle.createWritableEntered;
+    await disconnectHarnessSync();
+    releaseGate();
+    await pending;
+
+    expect(handle.snapshotText()).toContain("Test task");
+    expect(handle.snapshotText()).not.toContain("Should not be written");
+    const state = useHarnessSyncStore.getState();
+    expect(state.status).toBe("disconnected");
+    expect(state.lastSyncedAt).toBeNull();
+
+    await db.close();
+  });
+
+  it("cancelling the folder picker leaves state unchanged", async () => {
+    const db = createTestDb();
+    await seedTestDb(db, buildTestContents());
+    const before = useHarnessSyncStore.getState();
+
+    const abort = new Error("picker cancelled");
+    abort.name = "AbortError";
+    const picker = async (): Promise<never> => {
+      throw abort;
+    };
+
+    expect(await chooseHarnessFolder(db, picker)).toBe(false);
+
+    const after = useHarnessSyncStore.getState();
+    expect(after.status).toBe(before.status);
+    expect(after.folderName).toBe(before.folderName);
+    expect(after.lastSyncedAt).toBe(before.lastSyncedAt);
 
     await db.close();
   });
